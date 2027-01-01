@@ -1,6 +1,6 @@
 """Watch careers pages for new open roles (a hiring intent signal).
 
-Needs a paid Leadsets plan with scrape units: 1 unit per open role returned, every run
+Uses Leadsets scrape units, included on every plan: 1 unit per open role returned, every run
 (roles seen before count again), so keep LIMIT and the domain list to what you need.
 Run: export LEADSETS_KEY=ls_live_…   then  python watch_jobs.py domains.txt
 
@@ -57,7 +57,12 @@ def main() -> int:
     domains = load_domains(sys.argv[1])
     ls = Leadsets()
     usage = ls.usage.get()
-    print("plan:", usage.plan, "scraping enabled:", usage.scraping, "scrape units:", usage.scrape_units)
+    print("plan:", usage.plan, "scrape units:", usage.scrape_units)
+    included_left = getattr(usage, "scrape_included_left", None)
+    if included_left is not None:
+        resets = getattr(usage, "scrape_included_resets_at", None)
+        print("  included left:", included_left, "resets:", resets or "never (free plan, lifetime)")
+        print("  from packs:", getattr(usage, "scrape_purchased_left", 0))
 
     state = load_state()
     seen = set()
@@ -70,10 +75,13 @@ def main() -> int:
         try:
             res = ls.scrape.jobs(domain=domain, limit=LIMIT, max_pages=3)
         except PermissionDeniedError as e:
-            print("Scraping needs a paid plan with units:", e.upgrade_url)
+            print("This key can't scrape:", e.upgrade_url or "use a key with full or data access")
             return 3
-        except ScrapeUnitsExhaustedError:
-            print("No scrape units left. Add a pack in Billing: https://www.leadsets.ai/pricing")
+        except ScrapeUnitsExhaustedError as e:
+            if e.resets_at:
+                print(f"No scrape units left. Included units start again at {e.resets_at}, or add a pack in Billing.")
+            else:
+                print("No scrape units left. See plans and packs: https://www.leadsets.ai/pricing")
             return 4
 
         titles = [job.title for job in res.jobs if job.title]
